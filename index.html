@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>おはじき けんてい</title>
+    <style>
+        body { font-family: 'Hiragino Kaku Gothic ProN', sans-serif; text-align: center; background-color: #f0f5ff; color: #333; margin: 0; padding: 10px; }
+        #game-container { max-width: 450px; margin: auto; background: white; padding: 20px; border-radius: 30px; box-shadow: 0 10px 0 #4dadf7; border: 5px solid #4dadf7; position: relative; overflow: hidden; }
+        
+        h1 { font-size: 20px; color: #1971c2; margin: 10px 0; }
+        .stats { display: flex; justify-content: space-around; font-weight: bold; margin-bottom: 10px; background: #e7f5ff; padding: 10px; border-radius: 15px; }
+        
+        /* ボード */
+        .ohajiki-board { 
+            height: 90px; background: #fff; border: 3px dashed #a5d8ff; border-radius: 15px; 
+            position: relative; margin: 15px 0; display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 15px; overflow: hidden;
+        }
+        .ohajiki { width: 32px; height: 32px; border-radius: 50%; box-shadow: 0 4px #c92a2a; flex-shrink: 0; z-index: 1; }
+        .type-a { background: radial-gradient(circle at 30% 30%, #ff8787, #fa5252); }
+        .type-b { background: radial-gradient(circle at 30% 30%, #74c0fc, #228be6); }
+
+        /* て（カバー） */
+        .hand-cover { 
+            position: absolute; top: 0; left: 0; height: 100%; background: #ffd43b; 
+            z-index: 5; display: flex; align-items: center; justify-content: flex-end;
+            font-size: 35px; border-right: 5px solid #fab005; box-sizing: border-box; padding-right: 5px;
+        }
+
+        /* めかくし */
+        #shutter {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #adb5bd; color: white; z-index: 20;
+            display: none; align-items: center; justify-content: center; font-size: 18px; font-weight: bold;
+        }
+
+        /* ぼたん */
+        .choices { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
+        button { min-width: 40px; padding: 8px; font-size: 18px; cursor: pointer; border: none; border-radius: 10px; background: #4dadf7; color: white; box-shadow: 0 4px #1971c2; }
+        button:active { transform: translateY(3px); box-shadow: none; }
+        
+        /* たからものずかん */
+        .collection { margin-top: 15px; padding: 10px; background: #f8f9fa; border-radius: 15px; border: 2px solid #d0ebff; }
+        .zukan-title { font-size: 13px; margin-bottom: 8px; font-weight: bold; color: #1971c2; }
+        .item-slot { font-size: 32px; display: inline-block; width: 55px; filter: grayscale(100%); opacity: 0.1; transition: 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275); margin: 0 5px; }
+        .item-slot.got { filter: grayscale(0%); opacity: 1; transform: scale(1.1); }
+
+        /* けっか */
+        #result-screen { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: white; z-index: 30; flex-direction: column; align-items: center; justify-content: center; }
+        .big-item { font-size: 80px; margin: 10px; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="shutter">かくしているよ...</div>
+    
+    <div id="result-screen">
+        <h2 id="result-title">よく がんばったね！</h2>
+        <div id="new-item-area" class="big-item"></div>
+        <p id="score-detail" style="font-size: 18px; font-weight: bold;"></p>
+        <button onclick="closeResult()" style="background: #4dadf7; padding: 10px 20px; font-size: 18px; color: white; border: none; border-radius: 10px;">つぎへ</button>
+    </div>
+
+    <h1>✋ おはじき けんてい</h1>
+    
+    <div class="stats">
+        <span>もんだい：<span id="current-q">1</span> / 10</span>
+        <span>せいかい：<span id="correct-count">0</span></span>
+    </div>
+
+    <div style="margin-bottom:10px; font-weight:bold;">
+        【 <span id="target-number-display">10</span> 】の べんきょう
+        <select id="total-select" onchange="resetGame()" style="font-size: 16px; margin-left:5px;">
+            <option value="5">5</option><option value="6">6</option>
+            <option value="7">7</option><option value="8">8</option>
+            <option value="9">9</option><option value="10" selected>10</option>
+        </select>
+    </div>
+
+    <div class="ohajiki-board" id="board">
+        <div class="hand-cover" id="hand">✋</div>
+    </div>
+
+    <div class="message" id="message" style="height: 30px; font-weight: bold;"></div>
+    <div class="choices" id="choices"></div>
+
+    <div class="collection">
+        <div class="zukan-title">💎 【<span id="zukan-num">10</span>】の たからもの 💎</div>
+        <div id="zukan-content"></div>
+    </div>
+</div>
+
+<script>
+    let total = 10;
+    let hiddenCount = 0;
+    let currentQuestion = 0;
+    let correctTotal = 0;
+    let canAnswer = false;
+
+    // 各すうじ 3つずつの たからもの
+    const itemData = {
+        5:  ["🍦", "🍭", "🍰"], // おかし
+        6:  ["🐰", "🐼", "🦁"], // どうぶつ
+        7:  ["🚄", "✈️", "🚀"], // のりもの
+        8:  ["🐙", "🦀", "🐳"], // うみ
+        9:  ["🌻", "🌷", "🌸"], // おはな
+        10: ["💎", "👑", "🔑"]  // ほうせき
+    };
+
+    let collectionStatus = JSON.parse(localStorage.getItem('ohajiki_zukan_v3')) || {
+        5: [0,0,0], 6: [0,0,0], 7: [0,0,0], 8: [0,0,0], 9: [0,0,0], 10: [0,0,0]
+    };
+
+    function save() {
+        localStorage.setItem('ohajiki_zukan_v3', JSON.stringify(collectionStatus));
+    }
+
+    function updateZukan() {
+        const content = document.getElementById('zukan-content');
+        const zukanNum = document.getElementById('zukan-num');
+        content.innerHTML = "";
+        zukanNum.innerText = total;
+
+        itemData[total].forEach((emoji, i) => {
+            const span = document.createElement('span');
+            span.className = `item-slot ${collectionStatus[total][i] ? 'got' : ''}`;
+            span.innerText = emoji;
+            content.appendChild(span);
+        });
+    }
+
+    function resetGame() {
+        total = parseInt(document.getElementById('total-select').value);
+        document.getElementById('target-number-display').innerText = total;
+        currentQuestion = 0;
+        correctTotal = 0;
+        document.getElementById('correct-count').innerText = "0";
+        updateZukan();
+        nextQuestion();
+    }
+
+    function nextQuestion() {
+        if (currentQuestion >= 10) {
+            showResult();
+            return;
+        }
+        currentQuestion++;
+        document.getElementById('current-q').innerText = currentQuestion;
+        canAnswer = false;
+
+        document.getElementById('shutter').style.display = "flex";
+
+        const board = document.getElementById('board');
+        board.querySelectorAll('.ohajiki').forEach(m => m.remove());
+        for (let i = 0; i < total; i++) {
+            const marble = document.createElement('div');
+            marble.className = `ohajiki ${i < 5 ? 'type-a' : 'type-b'}`;
+            board.appendChild(marble);
+        }
+
+        hiddenCount = Math.floor(Math.random() * (total + 1));
+        const hand = document.getElementById('hand');
+        hand.style.transition = "none";
+        hand.style.transform = "translateX(0)";
+        hand.style.width = `${(hiddenCount * 40) + 15}px`;
+        hand.innerText = hiddenCount > 0 ? "✋" : "";
+
+        const choicesArea = document.getElementById('choices');
+        choicesArea.innerHTML = "";
+        for (let i = 0; i <= total; i++) {
+            const btn = document.createElement('button');
+            btn.innerText = i;
+            btn.onclick = () => checkAnswer(i);
+            choicesArea.appendChild(btn);
+        }
+
+        setTimeout(() => {
+            document.getElementById('shutter').style.display = "none";
+            document.getElementById('message').innerText = "いくつ かくれたかな？";
+            document.getElementById('message').style.color = "#333";
+            canAnswer = true;
+        }, 600);
+    }
+
+    function checkAnswer(guess) {
+        if (!canAnswer) return;
+        canAnswer = false;
+
+        if (guess === hiddenCount) {
+            correctTotal++;
+            document.getElementById('correct-count').innerText = correctTotal;
+            document.getElementById('message').innerText = "せいかい！ ✨";
+            document.getElementById('message').style.color = "#40c057";
+        } else {
+            document.getElementById('message').innerText = "ざんねん！ " + hiddenCount + "こ だったよ";
+            document.getElementById('message').style.color = "#fa5252";
+        }
+
+        document.getElementById('hand').style.transition = "transform 0.5s ease-in-out";
+        document.getElementById('hand').style.transform = "translateX(-110%)";
+        setTimeout(nextQuestion, 1500);
+    }
+
+    function showResult() {
+        const screen = document.getElementById('result-screen');
+        const newItemArea = document.getElementById('new-item-area');
+        screen.style.display = "flex";
+        document.getElementById('score-detail').innerText = "10もん中 " + correctTotal + "もん せいかい！";
+
+        if (correctTotal === 10) {
+            let getIdx = collectionStatus[total].findIndex(got => got === 0);
+            if (getIdx !== -1) {
+                collectionStatus[total][getIdx] = 1;
+                save();
+                newItemArea.innerText = itemData[total][getIdx];
+                document.getElementById('result-title').innerText = "ぜんもんせいかい！たからものゲット！";
+            } else {
+                newItemArea.innerText = "⭐";
+                document.getElementById('result-title').innerText = "ぜんもんせいかい！コンプリート！";
+            }
+        } else {
+            newItemArea.innerText = "🚩";
+            document.getElementById('result-title').innerText = "さいごまで がんばったね！";
+        }
+        updateZukan();
+    }
+
+    function closeResult() {
+        document.getElementById('result-screen').style.display = "none";
+        resetGame();
+    }
+
+    resetGame();
+</script>
+
+</body>
+</html>
